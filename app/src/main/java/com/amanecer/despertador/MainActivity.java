@@ -1,0 +1,515 @@
+package com.amanecer.despertador;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.NotificationManager;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.AdapterView;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+import android.widget.TimePicker;
+import android.widget.Toast;
+
+import java.util.List;
+
+public class MainActivity extends Activity {
+    static final int BG = 0xFF14101C, CARD = 0xFF231A30, ACCENT = 0xFFFF9F43, TEXT = 0xFFF5EBDD, MUTED = 0xFFB4A6C0;
+    static final int[] SUNRISE_OPTIONS = {0, 5, 10, 15, 20, 30, 45};
+    static final int[] SUNSET_OPTIONS = {10, 15, 20, 30, 45, 60};
+
+    private float d;
+    private LinearLayout list;
+    private TextView nextText;
+    private LinearLayout warnings;
+    private NatureSound previewSound;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        d = getResources().getDisplayMetrics().density;
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG);
+        scroll.setFillViewport(true);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(20), dp(28), dp(20), dp(32));
+        scroll.addView(root);
+
+        TextView title = new TextView(this);
+        title.setText("Amanecer");
+        title.setTextSize(34);
+        title.setTextColor(TEXT);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        root.addView(title);
+
+        nextText = new TextView(this);
+        nextText.setTextSize(15);
+        nextText.setTextColor(MUTED);
+        nextText.setPadding(0, dp(2), 0, dp(16));
+        root.addView(nextText);
+
+        warnings = new LinearLayout(this);
+        warnings.setOrientation(LinearLayout.VERTICAL);
+        root.addView(warnings);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.addView(bigButton("＋  Nueva alarma", true, v -> editAlarm(null)), weight());
+        actions.addView(bigButton("🌇  Atardecer", false, v -> sunsetDialog()), weight());
+        root.addView(actions);
+
+        Button test = flatButton("☀  Probar amanecer (30 s)");
+        test.setOnClickListener(v -> startActivity(new Intent(this, SunActivity.class)
+                .putExtra(SunActivity.EXTRA_MODE, SunActivity.MODE_PREVIEW)
+                .putExtra(SunActivity.EXTRA_SOUND, NatureSound.BIRDS)
+                .putExtra(SunActivity.EXTRA_VOLUME, 70)));
+        root.addView(test);
+
+        TextView h = new TextView(this);
+        h.setText("Alarmas");
+        h.setTextSize(13);
+        h.setAllCaps(true);
+        h.setLetterSpacing(0.1f);
+        h.setTextColor(MUTED);
+        h.setPadding(dp(4), dp(20), 0, dp(8));
+        root.addView(h);
+
+        list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        root.addView(list);
+
+        TextView tip = new TextView(this);
+        tip.setText("La luz empieza a subir antes de la hora de la alarma según los minutos de amanecer que elijas; "
+                + "el sonido entra suavemente en el último tramo. Deja el móvil cargando, boca arriba y orientado hacia ti.");
+        tip.setTextSize(13);
+        tip.setTextColor(MUTED);
+        tip.setPadding(dp(4), dp(20), dp(4), 0);
+        root.addView(tip);
+
+        setContentView(scroll);
+        requestNotificationPermission();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        stopPreview();
+        super.onPause();
+    }
+
+    // ------------------------------------------------------------------
+
+    private int dp(float v) {
+        return (int) (v * d);
+    }
+
+    private LinearLayout.LayoutParams weight() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(56), 1f);
+        lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+        return lp;
+    }
+
+    private GradientDrawable round(int color, float radius) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(color);
+        g.setCornerRadius(radius);
+        return g;
+    }
+
+    private Button bigButton(String text, boolean primary, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(16);
+        b.setTextColor(primary ? 0xFF2A1408 : TEXT);
+        b.setBackground(round(primary ? ACCENT : CARD, dp(16)));
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private Button flatButton(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(15);
+        b.setTextColor(ACCENT);
+        b.setBackgroundColor(Color.TRANSPARENT);
+        return b;
+    }
+
+    private void refresh() {
+        String s = AlarmScheduler.nextSummary(this);
+        nextText.setText(s != null ? s : "Sin alarmas activas");
+        buildWarnings();
+        list.removeAllViews();
+        List<Alarm> alarms = Alarm.loadAll(this);
+        if (alarms.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("Aún no hay alarmas. Crea una y despiértate con la luz del amanecer.");
+            empty.setTextColor(MUTED);
+            empty.setTextSize(15);
+            empty.setPadding(dp(4), dp(8), dp(4), dp(8));
+            list.addView(empty);
+        }
+        for (Alarm a : alarms) list.addView(alarmRow(a));
+    }
+
+    private View alarmRow(Alarm a) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(18), dp(14), dp(12), dp(14));
+        row.setBackground(round(CARD, dp(18)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, dp(5), 0, dp(5));
+        row.setLayoutParams(lp);
+
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView time = new TextView(this);
+        time.setText(a.timeText());
+        time.setTextSize(40);
+        time.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        time.setTextColor(a.enabled ? TEXT : 0xFF6E6478);
+        texts.addView(time);
+        TextView info = new TextView(this);
+        String sr = a.sunriseMin > 0 ? "☀ " + a.sunriseMin + " min" : "sin amanecer";
+        String lab = a.label.isEmpty() ? "" : a.label + " · ";
+        info.setText(lab + a.daysText() + " · " + sr + "\n♪ " + NatureSound.nameOf(a.sound));
+        info.setTextSize(13);
+        info.setTextColor(MUTED);
+        texts.addView(info);
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        Switch sw = new Switch(this);
+        sw.setChecked(a.enabled);
+        sw.setOnCheckedChangeListener((v, on) -> {
+            a.enabled = on;
+            Alarm.put(this, a);
+            AlarmScheduler.schedule(this, a);
+            if (on) toastNext(a);
+            refresh();
+        });
+        row.addView(sw);
+
+        row.setOnClickListener(v -> editAlarm(a));
+        row.setOnLongClickListener(v -> {
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("¿Eliminar la alarma de las " + a.timeText() + "?")
+                    .setPositiveButton("Eliminar", (dd, w) -> {
+                        AlarmScheduler.cancel(this, a.id);
+                        Alarm.delete(this, a.id);
+                        refresh();
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+            return true;
+        });
+        return row;
+    }
+
+    private void toastNext(Alarm a) {
+        long at = a.nextAlarmTime(System.currentTimeMillis());
+        long mins = (at - System.currentTimeMillis()) / 60_000L + 1;
+        String msg = mins < 60 ? "Sonará dentro de " + mins + " min" : "Sonará dentro de " + (mins / 60) + " h " + (mins % 60) + " min";
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    // ------------------------------------------------------------------
+    // Editor de alarma
+    // ------------------------------------------------------------------
+
+    private TextView label(String s) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(13);
+        t.setTextColor(MUTED);
+        t.setPadding(0, dp(14), 0, dp(4));
+        return t;
+    }
+
+    private void editAlarm(Alarm existing) {
+        final Alarm a = existing != null ? existing : new Alarm();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+
+        TimePicker tp = new TimePicker(this);
+        tp.setIs24HourView(true);
+        tp.setHour(a.hour);
+        tp.setMinute(a.minute);
+        box.addView(tp);
+
+        box.addView(label("Días (ninguno = una sola vez)"));
+        LinearLayout days = new LinearLayout(this);
+        days.setOrientation(LinearLayout.HORIZONTAL);
+        CheckBox[] dayBoxes = new CheckBox[7];
+        for (int i = 0; i < 7; i++) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(Alarm.DAY_SHORT[i]);
+            cb.setChecked((a.days & (1 << i)) != 0);
+            cb.setPadding(0, 0, 0, 0);
+            dayBoxes[i] = cb;
+            days.addView(cb, new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        box.addView(days);
+
+        box.addView(label("Duración del amanecer (luz antes de la alarma)"));
+        Spinner sunrise = new Spinner(this);
+        String[] srNames = new String[SUNRISE_OPTIONS.length];
+        int srSel = 4;
+        for (int i = 0; i < SUNRISE_OPTIONS.length; i++) {
+            srNames[i] = SUNRISE_OPTIONS[i] == 0 ? "Sin amanecer" : SUNRISE_OPTIONS[i] + " minutos";
+            if (SUNRISE_OPTIONS[i] == a.sunriseMin) srSel = i;
+        }
+        sunrise.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, srNames));
+        sunrise.setSelection(srSel);
+        box.addView(sunrise);
+
+        box.addView(label("Sonido de naturaleza"));
+        LinearLayout soundRow = new LinearLayout(this);
+        soundRow.setGravity(Gravity.CENTER_VERTICAL);
+        Spinner sound = new Spinner(this);
+        sound.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, NatureSound.NAMES));
+        sound.setSelection(NatureSound.indexOf(a.sound));
+        soundRow.addView(sound, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button listen = flatButton("▶ Escuchar");
+        soundRow.addView(listen);
+        box.addView(soundRow);
+
+        box.addView(label("Volumen máximo"));
+        SeekBar vol = new SeekBar(this);
+        vol.setMax(100);
+        vol.setProgress(a.volume);
+        box.addView(vol);
+
+        box.addView(label("Nombre (opcional)"));
+        EditText name = new EditText(this);
+        name.setText(a.label);
+        name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        name.setHint("Ej.: Trabajo");
+        box.addView(name);
+
+        listen.setOnClickListener(v -> {
+            if (previewSound != null) {
+                stopPreview();
+                listen.setText("▶ Escuchar");
+            } else {
+                startPreview(NatureSound.IDS[sound.getSelectedItemPosition()], vol.getProgress());
+                listen.setText("■ Parar");
+                handler.postDelayed(() -> {
+                    stopPreview();
+                    listen.setText("▶ Escuchar");
+                }, 12_000);
+            }
+        });
+        sound.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
+            @Override
+            public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
+                if (previewSound != null) startPreview(NatureSound.IDS[pos], vol.getProgress());
+            }
+
+            @Override
+            public void onNothingSelected(AdapterView<?> p) {
+            }
+        });
+        vol.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar s, int p, boolean u) {
+                if (previewSound != null) previewSound.setGain(p / 100f);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar s) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar s) {
+            }
+        });
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+
+        AlertDialog.Builder bld = new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle(existing == null ? "Nueva alarma" : "Editar alarma")
+                .setView(sv)
+                .setPositiveButton("Guardar", (dlg, w) -> {
+                    a.hour = tp.getHour();
+                    a.minute = tp.getMinute();
+                    int mask = 0;
+                    for (int i = 0; i < 7; i++) if (dayBoxes[i].isChecked()) mask |= 1 << i;
+                    a.days = mask;
+                    a.sunriseMin = SUNRISE_OPTIONS[sunrise.getSelectedItemPosition()];
+                    a.sound = NatureSound.IDS[sound.getSelectedItemPosition()];
+                    a.volume = Math.max(5, vol.getProgress());
+                    a.label = name.getText().toString().trim();
+                    a.enabled = true;
+                    Alarm.put(this, a);
+                    AlarmScheduler.schedule(this, a);
+                    toastNext(a);
+                    refresh();
+                })
+                .setNegativeButton("Cancelar", null);
+        if (existing != null) {
+            bld.setNeutralButton("Eliminar", (dlg, w) -> {
+                AlarmScheduler.cancel(this, a.id);
+                Alarm.delete(this, a.id);
+                refresh();
+            });
+        }
+        AlertDialog dlg = bld.create();
+        dlg.setOnDismissListener(x -> stopPreview());
+        dlg.show();
+    }
+
+    private void startPreview(String id, int volume) {
+        stopPreview();
+        previewSound = new NatureSound(id, false);
+        previewSound.setGain(volume / 100f);
+        previewSound.start();
+    }
+
+    private void stopPreview() {
+        handler.removeCallbacksAndMessages(null);
+        if (previewSound != null) {
+            previewSound.stop();
+            previewSound = null;
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Atardecer (para dormirse)
+    // ------------------------------------------------------------------
+
+    private void sunsetDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(8));
+
+        TextView intro = new TextView(this);
+        intro.setText("La pantalla emitirá una luz cálida que irá bajando hasta la oscuridad mientras el sonido se apaga poco a poco.");
+        intro.setTextColor(MUTED);
+        box.addView(intro);
+
+        box.addView(label("Duración"));
+        Spinner dur = new Spinner(this);
+        String[] names = new String[SUNSET_OPTIONS.length];
+        for (int i = 0; i < names.length; i++) names[i] = SUNSET_OPTIONS[i] + " minutos";
+        dur.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names));
+        dur.setSelection(3);
+        box.addView(dur);
+
+        box.addView(label("Sonido"));
+        Spinner sound = new Spinner(this);
+        sound.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, NatureSound.NAMES));
+        sound.setSelection(NatureSound.indexOf(NatureSound.CRICKETS));
+        box.addView(sound);
+
+        box.addView(label("Volumen inicial"));
+        SeekBar vol = new SeekBar(this);
+        vol.setMax(100);
+        vol.setProgress(45);
+        box.addView(vol);
+
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Atardecer")
+                .setView(box)
+                .setPositiveButton("Empezar", (dlg, w) -> startActivity(new Intent(this, SunActivity.class)
+                        .putExtra(SunActivity.EXTRA_MODE, SunActivity.MODE_SUNSET)
+                        .putExtra(SunActivity.EXTRA_DURATION, SUNSET_OPTIONS[dur.getSelectedItemPosition()] * 60_000L)
+                        .putExtra(SunActivity.EXTRA_SOUND, NatureSound.IDS[sound.getSelectedItemPosition()])
+                        .putExtra(SunActivity.EXTRA_VOLUME, vol.getProgress())))
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    // ------------------------------------------------------------------
+    // Permisos
+    // ------------------------------------------------------------------
+
+    private void requestNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        refresh();
+    }
+
+    private void buildWarnings() {
+        warnings.removeAllViews();
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            addWarning("Activa las notificaciones para que la alarma pueda mostrarse.", () ->
+                    startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName())));
+        }
+        if (!AlarmScheduler.canExact(this)) {
+            addWarning("Permite «Alarmas y recordatorios» para que suene a la hora exacta.", () ->
+                    startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
+                            Uri.parse("package:" + getPackageName()))));
+        }
+        if (Build.VERSION.SDK_INT >= 34) {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (!nm.canUseFullScreenIntent()) {
+                addWarning("Permite las notificaciones a pantalla completa para ver el amanecer con el móvil bloqueado.", () ->
+                        startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                Uri.parse("package:" + getPackageName()))));
+            }
+        }
+    }
+
+    private void addWarning(String text, Runnable action) {
+        TextView t = new TextView(this);
+        t.setText("⚠  " + text + "  Tocar para abrir ajustes.");
+        t.setTextColor(0xFF2A1408);
+        t.setTextSize(14);
+        t.setBackground(round(0xFFFFC874, dp(14)));
+        t.setPadding(dp(14), dp(12), dp(14), dp(12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(10));
+        t.setLayoutParams(lp);
+        t.setOnClickListener(v -> {
+            try {
+                action.run();
+            } catch (Exception e) {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+            }
+        });
+        warnings.addView(t);
+    }
+}

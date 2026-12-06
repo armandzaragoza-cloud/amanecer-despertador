@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- sol naciente -->
+    <path android:fillColor="#FFF1C9"
+        android:pathData="M30,66 A24,24 0 0,1 78,66 Z" />
+    <!-- rayos -->
+    <path android:fillColor="#FFF1C9"
+        android:pathData="M52.5,30 h3 v9 h-3 Z M29.6,41.3 l2.1,-2.1 l6.4,6.4 l-2.1,2.1 Z M78.4,41.3 l-2.1,-2.1 l-6.4,6.4 l2.1,2.1 Z M20,58 h9 v3 h-9 Z M79,58 h9 v3 h-9 Z" />
+    <!-- horizonte -->
+    <path android:fillColor="#3A2050"
+        android:pathData="M18,66 h72 v4 h-72 Z" />
+    <path android:fillColor="#FFF1C9" android:fillAlpha="0.55"
+        android:pathData="M34,74 h40 v3 h-40 Z M42,81 h24 v3 h-24 Z" />
+</vector>
