@@ -10,15 +10,28 @@ android {
         applicationId 'com.amanecer.despertador'
         minSdk 26
         targetSdk 34
-        versionCode 3
-        versionName '1.1'
+        versionCode 4
+        versionName '1.1.1'
+    }
+
+    // Clave fija: así cada versión nueva se instala encima de la anterior.
+    // (Si algún día haces público el repositorio, borra la carpeta keystore/ antes.)
+    signingConfigs {
+        fija {
+            storeFile rootProject.file('keystore/amanecer.jks')
+            storePassword 'amanecer2026'
+            keyAlias 'amanecer'
+            keyPassword 'amanecer2026'
+        }
     }
 
     buildTypes {
         release {
             minifyEnabled false
-            // Firmada con la clave de depuración para poder instalarla directamente
-            signingConfig signingConfigs.debug
+            signingConfig signingConfigs.fija
+        }
+        debug {
+            signingConfig signingConfigs.fija
         }
     }
 
