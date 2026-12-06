@@ -113,6 +113,31 @@ public class MainActivity extends Activity {
 
         setContentView(scroll);
         requestNotificationPermission();
+        showLastCrash();
+    }
+
+    private void showLastCrash() {
+        android.content.SharedPreferences sp = getSharedPreferences("crash", MODE_PRIVATE);
+        String trace = sp.getString("trace", null);
+        if (trace == null) return;
+        sp.edit().remove("trace").apply();
+        TextView tv = new TextView(this);
+        tv.setText(trace);
+        tv.setTextSize(11);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(20), dp(8), dp(20), dp(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("La app se cerró por un error")
+                .setView(sv)
+                .setPositiveButton("Copiar", (dd, w) -> {
+                    android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("error", trace));
+                    Toast.makeText(this, "Copiado. Pégalo en el chat.", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cerrar", null)
+                .show();
     }
 
     @Override

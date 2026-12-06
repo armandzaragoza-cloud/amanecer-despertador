@@ -64,7 +64,7 @@ public class NatureSound {
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build())
-                .setBufferSizeInBytes(Math.max(minBuf, SR / 2))
+                .setBufferSizeInBytes(Math.max(minBuf, 8192) * 2) // múltiplo de 2 bytes (PCM 16 bits mono)
                 .setTransferMode(AudioTrack.MODE_STREAM)
                 .build();
         track.play();
