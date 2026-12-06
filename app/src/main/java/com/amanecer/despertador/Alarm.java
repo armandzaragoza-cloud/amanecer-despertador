@@ -21,7 +21,8 @@ public class Alarm {
     public String sound = NatureSound.BIRDS;
     /** Minutos de amanecer previos a la hora de la alarma (0 = sin amanecer). */
     public int sunriseMin = 20;
-    public int volume = 80;
+    public int volume = 40;
+    public boolean vibrate = false;
     public boolean enabled = true;
     public String label = "";
 
@@ -78,6 +79,7 @@ public class Alarm {
         o.put("v", volume);
         o.put("e", enabled);
         o.put("l", label);
+        o.put("vb", vibrate);
         return o;
     }
 
@@ -89,7 +91,8 @@ public class Alarm {
         a.days = o.optInt("d", 0);
         a.sound = o.optString("s", NatureSound.BIRDS);
         a.sunriseMin = o.optInt("sr", 20);
-        a.volume = o.optInt("v", 80);
+        a.volume = o.optInt("v", 40);
+        a.vibrate = o.optBoolean("vb", false);
         a.enabled = o.optBoolean("e", true);
         a.label = o.optString("l", "");
         return a;

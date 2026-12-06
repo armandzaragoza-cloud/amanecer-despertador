@@ -158,7 +158,7 @@ public class SunActivity extends Activity {
             end = now + i.getLongExtra(EXTRA_DURATION, 30 * 60_000L);
             volume = i.getIntExtra(EXTRA_VOLUME, 50);
             subtitle.setText("Atardecer · " + NatureSound.nameOf(i.getStringExtra(EXTRA_SOUND)));
-            localSound = new NatureSound(i.getStringExtra(EXTRA_SOUND), false);
+            localSound = new NatureSound(this, i.getStringExtra(EXTRA_SOUND), false);
             localSound.setGain(volume / 100f);
             localSound.start();
             controls.addView(pill("Terminar", true, v -> finish()));
@@ -167,7 +167,7 @@ public class SunActivity extends Activity {
             end = now + 30_000L;
             volume = i.getIntExtra(EXTRA_VOLUME, 70);
             subtitle.setText("Prueba de amanecer (30 s)");
-            localSound = new NatureSound(i.getStringExtra(EXTRA_SOUND), false);
+            localSound = new NatureSound(this, i.getStringExtra(EXTRA_SOUND), false);
             localSound.setGain(0f);
             localSound.start();
             controls.addView(pill("Cerrar", true, v -> finish()));

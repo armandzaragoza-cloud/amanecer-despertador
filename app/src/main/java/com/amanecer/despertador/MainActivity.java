@@ -39,12 +39,28 @@ public class MainActivity extends Activity {
     static final int BG = 0xFF14101C, CARD = 0xFF231A30, ACCENT = 0xFFFF9F43, TEXT = 0xFFF5EBDD, MUTED = 0xFFB4A6C0;
     static final int[] SUNRISE_OPTIONS = {0, 5, 10, 15, 20, 30, 45};
     static final int[] SUNSET_OPTIONS = {10, 15, 20, 30, 45, 60};
+    static final String CREDITS =
+            "Grabaciones de freesound.org y soundbible.com, editadas por Porrumentzio para el proyecto Blanket "
+            + "(github.com/rafaelmardojai/blanket). Volumen ajustado para esta app.\n\n"
+            + "• Pájaros — kvgarlic (CC0)\n"
+            + "• Lluvia — alex36917 (CC BY)\n"
+            + "• Olas — Luftrum (CC BY)\n"
+            + "• Arroyo — gluckose (CC0)\n"
+            + "• Brisa — felix.blume (CC0)\n"
+            + "• Noche de verano — Lisa Redfern (dominio público)\n"
+            + "• Chimenea — ezwa (dominio público)";
 
     private float d;
     private LinearLayout list;
     private TextView nextText;
     private LinearLayout warnings;
     private NatureSound previewSound;
+    static final int PICK_AUDIO = 7;
+    /** Audio propio elegido en el editor abierto (uri), y su spinner. */
+    private String pickedUri;
+    private Spinner pickSpinner;
+    private ArrayAdapter<String> pickAdapter;
+    private int lastSoundPos;
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     @Override
@@ -87,7 +103,7 @@ public class MainActivity extends Activity {
         test.setOnClickListener(v -> startActivity(new Intent(this, SunActivity.class)
                 .putExtra(SunActivity.EXTRA_MODE, SunActivity.MODE_PREVIEW)
                 .putExtra(SunActivity.EXTRA_SOUND, NatureSound.BIRDS)
-                .putExtra(SunActivity.EXTRA_VOLUME, 70)));
+                .putExtra(SunActivity.EXTRA_VOLUME, 40)));
         root.addView(test);
 
         TextView h = new TextView(this);
@@ -110,6 +126,16 @@ public class MainActivity extends Activity {
         tip.setTextColor(MUTED);
         tip.setPadding(dp(4), dp(20), dp(4), 0);
         root.addView(tip);
+
+        Button credits = flatButton("Créditos de los sonidos");
+        credits.setTextSize(13);
+        credits.setTextColor(MUTED);
+        credits.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Créditos de los sonidos")
+                .setMessage(CREDITS)
+                .setPositiveButton("Cerrar", null)
+                .show());
+        root.addView(credits);
 
         setContentView(scroll);
         requestNotificationPermission();
@@ -321,12 +347,19 @@ public class MainActivity extends Activity {
         sunrise.setSelection(srSel);
         box.addView(sunrise);
 
-        box.addView(label("Sonido de naturaleza"));
+        box.addView(label("Sonido (grabaciones reales)"));
         LinearLayout soundRow = new LinearLayout(this);
         soundRow.setGravity(Gravity.CENTER_VERTICAL);
         Spinner sound = new Spinner(this);
-        sound.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, NatureSound.NAMES));
-        sound.setSelection(NatureSound.indexOf(a.sound));
+        final int customPos = NatureSound.IDS.length;
+        pickedUri = a.sound != null && a.sound.startsWith(NatureSound.URI_PREFIX) ? a.sound : null;
+        java.util.ArrayList<String> items = new java.util.ArrayList<>(java.util.Arrays.asList(NatureSound.NAMES));
+        items.add(pickedUri != null ? "Audio propio ✓" : "Elegir audio del móvil…");
+        pickAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, items);
+        sound.setAdapter(pickAdapter);
+        pickSpinner = sound;
+        lastSoundPos = pickedUri != null ? customPos : NatureSound.indexOf(a.sound);
+        sound.setSelection(lastSoundPos);
         soundRow.addView(sound, new LinearLayout.LayoutParams(0, -2, 1f));
         Button listen = flatButton("▶ Escuchar");
         soundRow.addView(listen);
@@ -337,6 +370,12 @@ public class MainActivity extends Activity {
         vol.setMax(100);
         vol.setProgress(a.volume);
         box.addView(vol);
+
+        CheckBox vibe = new CheckBox(this);
+        vibe.setText("Vibración suave al llegar la hora");
+        vibe.setChecked(a.vibrate);
+        vibe.setPadding(0, dp(10), 0, 0);
+        box.addView(vibe);
 
         box.addView(label("Nombre (opcional)"));
         EditText name = new EditText(this);
@@ -350,7 +389,7 @@ public class MainActivity extends Activity {
                 stopPreview();
                 listen.setText("▶ Escuchar");
             } else {
-                startPreview(NatureSound.IDS[sound.getSelectedItemPosition()], vol.getProgress());
+                startPreview(soundIdAt(sound.getSelectedItemPosition()), vol.getProgress());
                 listen.setText("■ Parar");
                 handler.postDelayed(() -> {
                     stopPreview();
@@ -361,7 +400,12 @@ public class MainActivity extends Activity {
         sound.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             @Override
             public void onItemSelected(AdapterView<?> p, View v, int pos, long id) {
-                if (previewSound != null) startPreview(NatureSound.IDS[pos], vol.getProgress());
+                if (pos == customPos && pickedUri == null) {
+                    pickAudio();
+                    return;
+                }
+                lastSoundPos = pos;
+                if (previewSound != null) startPreview(soundIdAt(pos), vol.getProgress());
             }
 
             @Override
@@ -396,7 +440,8 @@ public class MainActivity extends Activity {
                     for (int i = 0; i < 7; i++) if (dayBoxes[i].isChecked()) mask |= 1 << i;
                     a.days = mask;
                     a.sunriseMin = SUNRISE_OPTIONS[sunrise.getSelectedItemPosition()];
-                    a.sound = NatureSound.IDS[sound.getSelectedItemPosition()];
+                    a.sound = soundIdAt(sound.getSelectedItemPosition());
+                    a.vibrate = vibe.isChecked();
                     a.volume = Math.max(5, vol.getProgress());
                     a.label = name.getText().toString().trim();
                     a.enabled = true;
@@ -418,9 +463,47 @@ public class MainActivity extends Activity {
         dlg.show();
     }
 
+    private String soundIdAt(int pos) {
+        if (pos >= NatureSound.IDS.length) return pickedUri != null ? pickedUri : NatureSound.BIRDS;
+        return NatureSound.IDS[pos];
+    }
+
+    private void pickAudio() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("audio/*");
+        try {
+            startActivityForResult(i, PICK_AUDIO);
+        } catch (Exception e) {
+            Toast.makeText(this, "No se puede abrir el selector de archivos", Toast.LENGTH_SHORT).show();
+            if (pickSpinner != null) pickSpinner.setSelection(lastSoundPos);
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != PICK_AUDIO || pickSpinner == null) return;
+        int customPos = NatureSound.IDS.length;
+        if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+            Uri uri = data.getData();
+            try {
+                getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {
+            }
+            pickedUri = NatureSound.URI_PREFIX + uri;
+            pickAdapter.remove(pickAdapter.getItem(customPos));
+            pickAdapter.add("Audio propio ✓");
+            lastSoundPos = customPos;
+            pickSpinner.setSelection(customPos);
+        } else {
+            pickSpinner.setSelection(lastSoundPos);
+        }
+    }
+
     private void startPreview(String id, int volume) {
         stopPreview();
-        previewSound = new NatureSound(id, false);
+        previewSound = new NatureSound(this, id, false);
         previewSound.setGain(volume / 100f);
         previewSound.start();
     }
@@ -458,13 +541,13 @@ public class MainActivity extends Activity {
         box.addView(label("Sonido"));
         Spinner sound = new Spinner(this);
         sound.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, NatureSound.NAMES));
-        sound.setSelection(NatureSound.indexOf(NatureSound.CRICKETS));
+        sound.setSelection(NatureSound.indexOf(NatureSound.NIGHT));
         box.addView(sound);
 
         box.addView(label("Volumen inicial"));
         SeekBar vol = new SeekBar(this);
         vol.setMax(100);
-        vol.setProgress(45);
+        vol.setProgress(35);
         box.addView(vol);
 
         new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)

@@ -35,6 +35,8 @@ public class AlarmService extends Service {
     private long startAt, alarmAt;
     private int volume;
     private String soundId, label;
+    private boolean vibrate;
+    private long lastVibe;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -45,7 +47,7 @@ public class AlarmService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
         if (ACTION_SNOOZE.equals(action)) {
-            AlarmScheduler.snooze(this, soundId != null ? soundId : NatureSound.BIRDS, volume > 0 ? volume : 80, label);
+            AlarmScheduler.snooze(this, soundId != null ? soundId : NatureSound.BIRDS, volume > 0 ? volume : 40, label, vibrate);
             stopAll();
             return START_NOT_STICKY;
         }
@@ -62,7 +64,9 @@ public class AlarmService extends Service {
         if (alarmAt < startAt) alarmAt = startAt;
         soundId = intent.getStringExtra(AlarmScheduler.EXTRA_SOUND);
         if (soundId == null) soundId = NatureSound.BIRDS;
-        volume = intent.getIntExtra(AlarmScheduler.EXTRA_VOLUME, 80);
+        volume = intent.getIntExtra(AlarmScheduler.EXTRA_VOLUME, 40);
+        vibrate = intent.getBooleanExtra(AlarmScheduler.EXTRA_VIBRATE, false);
+        lastVibe = 0;
         label = intent.getStringExtra(AlarmScheduler.EXTRA_LABEL);
         if (label == null) label = "";
 
@@ -81,7 +85,7 @@ public class AlarmService extends Service {
         }
         wakeLock.acquire(AUTO_STOP_AFTER_MS + (alarmAt - startAt) + 60_000L);
 
-        sound = new NatureSound(soundId, true);
+        sound = new NatureSound(this, soundId, true);
         sound.setGain(0f);
         sound.start();
 
@@ -102,19 +106,40 @@ public class AlarmService extends Service {
                 .putExtra(SunActivity.EXTRA_LABEL, label);
     }
 
-    /** Curva de volumen: silencio al principio, entra suave en el último tramo del amanecer. */
+    /**
+     * Curva de volumen suave: silencio durante casi todo el amanecer; en el último tramo
+     * entra casi inaudible y crece despacio; tras la hora de la alarma sigue subiendo
+     * durante 3 minutos hasta el volumen elegido.
+     */
     private float gainAt(long now) {
         long d = alarmAt - startAt;
         float g;
         if (d <= 0) {
-            g = 0.3f + 0.7f * Math.min(1f, (now - startAt) / 60_000f);
+            g = 0.45f + 0.55f * Math.min(1f, (now - startAt) / 180_000f);
         } else {
-            long soundStart = alarmAt - Math.min((long) (d * 0.4), 8 * 60_000L);
+            long soundStart = alarmAt - Math.min(d / 2, 10 * 60_000L);
             if (now < soundStart) g = 0f;
-            else if (now < alarmAt) g = 0.55f * (float) Math.pow((now - soundStart) / (double) (alarmAt - soundStart), 1.5);
-            else g = 0.55f + 0.45f * Math.min(1f, (now - alarmAt) / 90_000f);
+            else if (now < alarmAt) g = 0.6f * (float) Math.sqrt((now - soundStart) / (double) (alarmAt - soundStart));
+            else g = 0.6f + 0.4f * Math.min(1f, (now - alarmAt) / 180_000f);
         }
         return g * volume / 100f;
+    }
+
+    /** Vibración suave en pulsos cortos cada 8 s a partir de la hora de la alarma, cada vez algo más fuerte. */
+    private void maybeVibrate(long now) {
+        if (!vibrate || now < alarmAt || now - lastVibe < 8000) return;
+        lastVibe = now;
+        float k = Math.min(1f, (now - alarmAt) / 180_000f);
+        int amp = (int) (40 + 160 * k);
+        try {
+            android.os.Vibrator v = getSystemService(android.os.Vibrator.class);
+            if (v == null || !v.hasVibrator()) return;
+            android.os.VibrationEffect e = android.os.VibrationEffect.createWaveform(
+                    new long[]{0, 180, 220, 180}, new int[]{0, amp, 0, amp}, -1);
+            v.vibrate(e, new android.media.AudioAttributes.Builder()
+                    .setUsage(android.media.AudioAttributes.USAGE_ALARM).build());
+        } catch (Exception ignored) {
+        }
     }
 
     private final Runnable tick = new Runnable() {
@@ -122,6 +147,7 @@ public class AlarmService extends Service {
         public void run() {
             long now = System.currentTimeMillis();
             if (sound != null) sound.setGain(gainAt(now));
+            maybeVibrate(now);
             if (now > alarmAt + AUTO_STOP_AFTER_MS) {
                 stopAll();
                 return;

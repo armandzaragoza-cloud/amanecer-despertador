@@ -19,6 +19,7 @@ public final class AlarmScheduler {
     static final String EXTRA_SOUND = "sound";
     static final String EXTRA_VOLUME = "volume";
     static final String EXTRA_LABEL = "label";
+    static final String EXTRA_VIBRATE = "vibrate";
     static final int SNOOZE_REQUEST = 900000;
     static final int SNOOZE_MINUTES = 9;
 
@@ -61,6 +62,7 @@ public final class AlarmScheduler {
         x.putExtra(EXTRA_SOUND, a.sound);
         x.putExtra(EXTRA_VOLUME, a.volume);
         x.putExtra(EXTRA_LABEL, a.label);
+        x.putExtra(EXTRA_VIBRATE, a.vibrate);
         setAt(c, trigger, firePi(c, a.id, x));
     }
 
@@ -81,10 +83,11 @@ public final class AlarmScheduler {
         x.putExtra(EXTRA_SOUND, a.sound);
         x.putExtra(EXTRA_VOLUME, a.volume);
         x.putExtra(EXTRA_LABEL, a.label);
+        x.putExtra(EXTRA_VIBRATE, a.vibrate);
         setAt(c, trigger, firePi(c, a.id, x));
     }
 
-    public static void snooze(Context c, String sound, int volume, String label) {
+    public static void snooze(Context c, String sound, int volume, String label, boolean vibrate) {
         long at = System.currentTimeMillis() + SNOOZE_MINUTES * 60_000L;
         Intent x = new Intent();
         x.putExtra(EXTRA_ID, -1);
@@ -92,6 +95,7 @@ public final class AlarmScheduler {
         x.putExtra(EXTRA_SOUND, sound);
         x.putExtra(EXTRA_VOLUME, volume);
         x.putExtra(EXTRA_LABEL, label);
+        x.putExtra(EXTRA_VIBRATE, vibrate);
         setAt(c, at, firePi(c, SNOOZE_REQUEST, x));
     }
 

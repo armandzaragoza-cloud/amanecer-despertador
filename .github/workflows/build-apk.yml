@@ -31,8 +31,8 @@ jobs:
       - name: Publicar en Releases
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0-build${{ github.run_number }}
-          name: Amanecer 1.0 (build ${{ github.run_number }})
+          tag_name: v1.1-build${{ github.run_number }}
+          name: Amanecer 1.1 (build ${{ github.run_number }})
           make_latest: true
           body: Descarga **Amanecer.apk** e instálala en tu Android (permite instalar apps de origen desconocido).
           files: Amanecer.apk
