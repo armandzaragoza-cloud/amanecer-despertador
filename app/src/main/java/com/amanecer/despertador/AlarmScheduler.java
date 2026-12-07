@@ -42,6 +42,8 @@ public final class AlarmScheduler {
 
     private static void setAt(Context c, long triggerAt, PendingIntent op) {
         AlarmManager am = c.getSystemService(AlarmManager.class);
+        Diag.log(c, "Programada: empieza " + new java.text.SimpleDateFormat("EEE HH:mm:ss", java.util.Locale.getDefault())
+                .format(new java.util.Date(triggerAt)) + (canExact(c) ? "" : " (NO exacta)"));
         if (canExact(c)) {
             am.setAlarmClock(new AlarmManager.AlarmClockInfo(triggerAt, showPi(c)), op);
         } else {
@@ -97,6 +99,18 @@ public final class AlarmScheduler {
         x.putExtra(EXTRA_LABEL, label);
         x.putExtra(EXTRA_VIBRATE, vibrate);
         setAt(c, at, firePi(c, SNOOZE_REQUEST, x));
+    }
+
+    /** Alarma de prueba: el amanecer empieza en 1 minuto y la alarma suena al minuto siguiente. */
+    public static void test(Context c) {
+        long now = System.currentTimeMillis();
+        Intent x = new Intent();
+        x.putExtra(EXTRA_ID, -2);
+        x.putExtra(EXTRA_ALARM_AT, now + 120_000L);
+        x.putExtra(EXTRA_SOUND, NatureSound.BIRDS);
+        x.putExtra(EXTRA_VOLUME, 40);
+        x.putExtra(EXTRA_LABEL, "Prueba con el móvil bloqueado");
+        setAt(c, now + 60_000L, firePi(c, SNOOZE_REQUEST + 1, x));
     }
 
     public static void cancel(Context c, int id) {

@@ -46,6 +46,7 @@ public class AlarmService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
+        Diag.log(this, "Servicio: " + action);
         if (ACTION_SNOOZE.equals(action)) {
             AlarmScheduler.snooze(this, soundId != null ? soundId : NatureSound.BIRDS, volume > 0 ? volume : 40, label, vibrate);
             stopAll();
@@ -92,7 +93,11 @@ public class AlarmService extends Service {
         // Intento de abrir la pantalla directamente (si el sistema lo permite)
         try {
             startActivity(sunIntent(this).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            Diag.log(this, "No se pudo abrir la pantalla directamente: " + e.getClass().getSimpleName());
+        }
+        if (Build.VERSION.SDK_INT >= 34 && !getSystemService(NotificationManager.class).canUseFullScreenIntent()) {
+            Diag.log(this, "AVISO: sin permiso de pantalla completa");
         }
         handler.post(tick);
         return START_NOT_STICKY;

@@ -116,6 +116,8 @@ public class SunActivity extends Activity {
         hideSystemBars();
 
         setupFromIntent(getIntent());
+        android.app.KeyguardManager km = getSystemService(android.app.KeyguardManager.class);
+        Diag.log(this, "Pantalla de luz abierta (modo " + mode + (km != null && km.isKeyguardLocked() ? ", móvil bloqueado)" : ")"));
 
         IntentFilter f = new IntentFilter(ACTION_CLOSE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(closer, f, Context.RECEIVER_NOT_EXPORTED);

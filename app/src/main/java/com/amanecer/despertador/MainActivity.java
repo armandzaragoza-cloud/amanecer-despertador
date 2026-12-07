@@ -106,6 +106,19 @@ public class MainActivity extends Activity {
                 .putExtra(SunActivity.EXTRA_VOLUME, 40)));
         root.addView(test);
 
+        Button lockTest = flatButton("🔒  Probar con el móvil bloqueado");
+        lockTest.setOnClickListener(v -> new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Prueba con el móvil bloqueado")
+                .setMessage("Dentro de 1 minuto empezará un amanecer y al minuto siguiente sonará la alarma (pájaros, volumen bajo).\n\n"
+                        + "Pulsa «Empezar», bloquea el móvil y espera. Si no ocurre nada, abre «Diagnóstico» y pásame lo que ponga.")
+                .setPositiveButton("Empezar", (dd, w) -> {
+                    AlarmScheduler.test(this);
+                    Toast.makeText(this, "Bloquea el móvil ahora", Toast.LENGTH_LONG).show();
+                })
+                .setNegativeButton("Cancelar", null)
+                .show());
+        root.addView(lockTest);
+
         TextView h = new TextView(this);
         h.setText("Alarmas");
         h.setTextSize(13);
@@ -126,6 +139,12 @@ public class MainActivity extends Activity {
         tip.setTextColor(MUTED);
         tip.setPadding(dp(4), dp(20), dp(4), 0);
         root.addView(tip);
+
+        Button diag = flatButton("Diagnóstico");
+        diag.setTextSize(13);
+        diag.setTextColor(MUTED);
+        diag.setOnClickListener(v -> showDiag());
+        root.addView(diag);
 
         Button credits = flatButton("Créditos de los sonidos");
         credits.setTextSize(13);
@@ -580,6 +599,12 @@ public class MainActivity extends Activity {
 
     private void buildWarnings() {
         warnings.removeAllViews();
+        if (Diag.isXiaomi()) addXiaomiCard();
+        if (!ignoringBattery()) {
+            addWarning("Quita la optimización de batería para que Android no detenga la alarma.", () ->
+                    startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName()))));
+        }
         if (Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             addWarning("Activa las notificaciones para que la alarma pueda mostrarse.", () ->
@@ -599,6 +624,114 @@ public class MainActivity extends Activity {
                                 Uri.parse("package:" + getPackageName()))));
             }
         }
+    }
+
+    private void showDiag() {
+        String info = "Móvil: " + Build.MANUFACTURER + " " + Build.MODEL + " · Android " + Build.VERSION.RELEASE
+                + "\nApp: " + appVersion()
+                + "\nNotificaciones: " + (Build.VERSION.SDK_INT < 33 || checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED ? "sí" : "NO")
+                + "\nAlarmas exactas: " + (AlarmScheduler.canExact(this) ? "sí" : "NO")
+                + "\nPantalla completa: " + (Build.VERSION.SDK_INT < 34 || getSystemService(NotificationManager.class).canUseFullScreenIntent() ? "sí" : "NO")
+                + "\nSin restricción de batería: " + (ignoringBattery() ? "sí" : "NO")
+                + "\n\n" + Diag.read(this);
+        TextView tv = new TextView(this);
+        tv.setText(info);
+        tv.setTextSize(12);
+        tv.setTextIsSelectable(true);
+        tv.setPadding(dp(20), dp(8), dp(20), dp(8));
+        ScrollView sv = new ScrollView(this);
+        sv.addView(tv);
+        new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                .setTitle("Diagnóstico")
+                .setView(sv)
+                .setPositiveButton("Copiar", (dd, w) -> {
+                    android.content.ClipboardManager cm = getSystemService(android.content.ClipboardManager.class);
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("diagnostico", info));
+                    Toast.makeText(this, "Copiado. Pégalo en el chat.", Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Cerrar", null)
+                .show();
+    }
+
+    private String appVersion() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "?";
+        }
+    }
+
+    private boolean ignoringBattery() {
+        android.os.PowerManager pm = getSystemService(android.os.PowerManager.class);
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    private void openFirst(Intent... intents) {
+        for (Intent i : intents) {
+            try {
+                startActivity(i);
+                return;
+            } catch (Exception ignored) {
+            }
+        }
+        startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+    }
+
+    /** Tarjeta con los tres ajustes que MIUI/HyperOS bloquea por defecto. */
+    private void addXiaomiCard() {
+        android.content.SharedPreferences sp = getSharedPreferences("ui", MODE_PRIVATE);
+        if (sp.getBoolean("xiaomiDone", false)) return;
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(round(0xFFFFC874, dp(14)));
+        card.setPadding(dp(14), dp(12), dp(14), dp(6));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.setMargins(0, 0, 0, dp(10));
+        card.setLayoutParams(lp);
+
+        TextView t = new TextView(this);
+        t.setText("Xiaomi bloquea las alarmas de apps instaladas fuera de la Play Store. Activa estos tres ajustes:");
+        t.setTextColor(0xFF2A1408);
+        t.setTextSize(14);
+        card.addView(t);
+
+        String pkg = getPackageName();
+        card.addView(xiaomiStep("1. Inicio automático → activar Amanecer", () -> openFirst(
+                new Intent().setClassName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity"),
+                new Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT))));
+        card.addView(xiaomiStep("2. Otros permisos → «Mostrar en pantalla de bloqueo» y «Mostrar ventanas emergentes en segundo plano»", () -> openFirst(
+                new Intent("miui.intent.action.APP_PERM_EDITOR")
+                        .setClassName("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
+                        .putExtra("extra_pkgname", pkg),
+                new Intent("miui.intent.action.APP_PERM_EDITOR").putExtra("extra_pkgname", pkg))));
+        card.addView(xiaomiStep("3. Ahorro de batería → «Sin restricciones»", () -> openFirst(
+                new Intent().setClassName("com.miui.powerkeeper", "com.miui.powerkeeper.ui.HiddenAppsConfigActivity")
+                        .putExtra("package_name", pkg).putExtra("package_label", "Amanecer"),
+                new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + pkg)))));
+
+        Button done = new Button(this);
+        done.setText("Ya lo he hecho, ocultar");
+        done.setAllCaps(false);
+        done.setTextSize(13);
+        done.setTextColor(0xFF6A3A10);
+        done.setBackgroundColor(Color.TRANSPARENT);
+        done.setOnClickListener(v -> {
+            sp.edit().putBoolean("xiaomiDone", true).apply();
+            refresh();
+        });
+        card.addView(done);
+        warnings.addView(card);
+    }
+
+    private TextView xiaomiStep(String text, Runnable action) {
+        TextView t = new TextView(this);
+        t.setText(text + "  ›");
+        t.setTextColor(0xFF2A1408);
+        t.setTextSize(14);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(0, dp(10), 0, dp(4));
+        t.setOnClickListener(v -> action.run());
+        return t;
     }
 
     private void addWarning(String text, Runnable action) {
