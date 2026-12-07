@@ -67,6 +67,7 @@ public class SunActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Orientation.apply(this);
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true);
             setTurnScreenOn(true);
@@ -87,7 +88,7 @@ public class SunActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding((int) (24 * d), (int) (72 * d), (int) (24 * d), (int) (48 * d));
+        column = col;
 
         clock = new TextView(this);
         clock.setTextSize(72);
@@ -111,6 +112,7 @@ public class SunActivity extends Activity {
         controls.setOrientation(LinearLayout.HORIZONTAL);
         controls.setGravity(Gravity.CENTER);
         col.addView(controls, new LinearLayout.LayoutParams(-1, -2));
+        applyLayout();
         root.addView(col, new FrameLayout.LayoutParams(-1, -1));
         setContentView(root);
         hideSystemBars();
@@ -176,6 +178,31 @@ public class SunActivity extends Activity {
         }
         handler.removeCallbacks(frame);
         handler.post(frame);
+    }
+
+    private LinearLayout column;
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        applyLayout();
+    }
+
+    /** Ajusta márgenes, tamaño del reloj y ancho de los botones a vertical u horizontal. */
+    private void applyLayout() {
+        float d = getResources().getDisplayMetrics().density;
+        android.content.res.Configuration c = getResources().getConfiguration();
+        boolean land = c.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        boolean shortScreen = c.screenHeightDp < 500;
+        column.setPadding((int) (24 * d), (int) ((land ? (shortScreen ? 16 : 40) : 72) * d),
+                (int) (24 * d), (int) ((land ? (shortScreen ? 16 : 32) : 48) * d));
+        clock.setTextSize(shortScreen ? 56 : (c.smallestScreenWidthDp >= 600 ? 96 : 72));
+        int maxW = (int) (Math.min(c.screenWidthDp - 48, 520) * d);
+        LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) controls.getLayoutParams();
+        lp.width = maxW;
+        lp.gravity = Gravity.CENTER_HORIZONTAL;
+        controls.setLayoutParams(lp);
+        sky.invalidate();
     }
 
     private Button pill(String text, boolean primary, View.OnClickListener l) {

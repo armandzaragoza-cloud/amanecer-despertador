@@ -93,13 +93,14 @@ public class SkyView extends View {
 
         // Sol: sale del horizonte a partir de ~25 % del recorrido
         float sp = Math.max(0f, Math.min(1f, (p - 0.22f) / 0.78f));
-        float sunR = w * 0.16f;
+        float m = Math.min(w, h);
+        float sunR = m * 0.16f;
         float cy = horizon + sunR * 1.2f - sp * (horizon * 0.62f + sunR * 1.2f);
         float cx = w * 0.5f;
         int sunCol = lerpColor(0xFFFF5A1F, 0xFFFFF6E0, sp);
         float glowA = Math.max(0f, Math.min(1f, (p - 0.1f) / 0.4f));
         if (glowA > 0) {
-            float gr = w * (0.55f + 0.9f * sp);
+            float gr = Math.max(w, h) * 0.35f + m * 0.9f * sp;
             glow.setShader(new RadialGradient(cx, cy, gr,
                     new int[]{withAlpha(sunCol, 0.85f * glowA), withAlpha(sunCol, 0.25f * glowA), 0x00000000},
                     new float[]{0f, 0.35f, 1f}, Shader.TileMode.CLAMP));

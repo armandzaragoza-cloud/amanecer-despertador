@@ -55,6 +55,22 @@ public class MainActivity extends Activity {
     private TextView nextText;
     private LinearLayout warnings;
     private NatureSound previewSound;
+    private LinearLayout content;
+    private Button orientButton;
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        applyWidth();
+    }
+
+    /** En pantallas anchas, columna centrada de 600 dp como máximo. */
+    private void applyWidth() {
+        int screen = getResources().getConfiguration().screenWidthDp;
+        android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                screen > 640 ? dp(600) : -1, -2, Gravity.CENTER_HORIZONTAL);
+        content.setLayoutParams(lp);
+    }
     static final int PICK_AUDIO = 7;
     /** Audio propio elegido en el editor abierto (uri), y su spinner. */
     private String pickedUri;
@@ -66,6 +82,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        Orientation.apply(this);
         d = getResources().getDisplayMetrics().density;
 
         ScrollView scroll = new ScrollView(this);
@@ -74,7 +91,11 @@ public class MainActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20), dp(28), dp(20), dp(32));
-        scroll.addView(root);
+        android.widget.FrameLayout holder = new android.widget.FrameLayout(this);
+        holder.addView(root);
+        scroll.addView(holder);
+        content = root;
+        applyWidth();
 
         TextView title = new TextView(this);
         title.setText("Amanecer");
@@ -140,6 +161,26 @@ public class MainActivity extends Activity {
         tip.setPadding(dp(4), dp(20), dp(4), 0);
         root.addView(tip);
 
+        Button orient = flatButton("");
+        orient.setTextSize(13);
+        orient.setTextColor(MUTED);
+        orientButton = orient;
+        orient.setText("Orientación de la pantalla: " + Orientation.name(this));
+        orient.setOnClickListener(v -> {
+            int sel = java.util.Arrays.asList(Orientation.IDS).indexOf(Orientation.get(this));
+            new AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+                    .setTitle("Orientación de la pantalla")
+                    .setSingleChoiceItems(Orientation.NAMES, sel, (dd, which) -> {
+                        Orientation.set(this, Orientation.IDS[which]);
+                        orient.setText("Orientación de la pantalla: " + Orientation.name(this));
+                        Orientation.apply(this);
+                        dd.dismiss();
+                    })
+                    .setNegativeButton("Cancelar", null)
+                    .show();
+        });
+        root.addView(orient);
+
         Button diag = flatButton("Diagnóstico");
         diag.setTextSize(13);
         diag.setTextColor(MUTED);
@@ -188,6 +229,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        Orientation.apply(this);
         refresh();
     }
 
